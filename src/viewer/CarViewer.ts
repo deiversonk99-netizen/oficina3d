@@ -5,6 +5,7 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import type { Atribuicao, ModeloBase } from './models'
 import { dividirMalha, type Limites } from './segment'
+import { gerarCarro } from './procedural'
 
 export type InfoPeca = { parte: string | null; chave: string; ponto: [number, number, number] }
 export type Marcador = { id: string; rotulo: string; ponto: [number, number, number]; cor: string }
@@ -164,10 +165,15 @@ export class CarViewer {
   /** Carrega um modelo-base, aplica o mapa de peças (com ajustes do usuário) e a cor do carro. */
   async carregar(modelo: ModeloBase, ajustes: Record<string, Atribuicao>, cor?: string) {
     const meu = ++this.carregamento
-    const gltf = await carregarGltf(modelo.url)
-    if (meu !== this.carregamento) return
+    let cena: THREE.Object3D
+    if (modelo.gerador) {
+      cena = gerarCarro(modelo.gerador)
+    } else {
+      const gltf = await carregarGltf(modelo.url!)
+      if (meu !== this.carregamento) return
+      cena = gltf.scene.clone(true)
+    }
     this.limparModelo()
-    const cena = gltf.scene.clone(true)
 
     // Orienta o carro: frente para +Z, centro no meio e rodas no chão.
     const frente = new THREE.Vector3(...modelo.frente).normalize()
@@ -197,6 +203,11 @@ export class CarViewer {
         if (o.name && mapa[o.name] !== undefined) {
           chave = o.name
           atrib = mapa[o.name]
+          break
+        }
+        if (o.userData.parte) {
+          chave = o.name
+          atrib = o.userData.parte as string
           break
         }
         if (!chave && o.name) chave = o.name
@@ -268,7 +279,7 @@ export class CarViewer {
         if (m.isMesh) {
           const mat = m.material as THREE.Material
           mat.dispose?.()
-          if (m.name.includes('#')) m.geometry.dispose()
+          if (m.name.includes('#') || c.userData.gerado) m.geometry.dispose()
         }
       })
     }

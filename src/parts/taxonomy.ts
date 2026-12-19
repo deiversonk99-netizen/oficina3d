@@ -33,6 +33,8 @@ export const PECAS: Peca[] = [
   ...ladosF('lanterna', 'Lanterna', 'Traseira'),
   { id: 'para_choque_traseiro', nome: 'Para-choque traseiro', grupo: 'Traseira' },
   { id: 'placa', nome: 'Placa', grupo: 'Traseira' },
+  { id: 'cacamba', nome: 'Caçamba', grupo: 'Traseira' },
+  { id: 'tampa_cacamba', nome: 'Tampa da caçamba', grupo: 'Traseira' },
   ...ladosF('roda_dianteira', 'Roda dianteira', 'Rodas'),
   ...ladosF('roda_traseira', 'Roda traseira', 'Rodas'),
 ]

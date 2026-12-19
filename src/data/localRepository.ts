@@ -3,7 +3,7 @@ import type { Cliente, ID, Inspecao, ItemCatalogo, Orcamento, Veiculo } from './
 import type { Atribuicao } from '../viewer/models'
 import { catalogoExemplo, clientesExemplo, inspecoesExemplo, orcamentosExemplo, veiculosExemplo } from './seed'
 
-const PREFIXO = 'oficina3d:v1:'
+const PREFIXO = 'oficina3d:v2:'
 
 type Tabelas = {
   clientes: Cliente[]

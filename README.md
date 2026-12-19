@@ -32,6 +32,17 @@ Para gerar a versão de produção: `npm run build` (sai em `dist/`) e `npm run 
 | Mapeador de peças | Diz ao sistema qual peça é cada objeto do arquivo GLB, sem Blender. Mostra a segmentação por cor |
 | Configurações | Restaurar dados de exemplo, licenças dos modelos |
 
+## Modelos 3D dos carros
+
+Os carros populares de VW (Gol, Polo, Virtus, T-Cross, Saveiro), Renault (Kwid, Sandero, Logan, Duster, Oroch)
+e Ford (Ka, Ka Sedan, EcoSport, Ranger) são **gerados no próprio navegador** (`src/viewer/procedural.ts`) a partir
+da carroceria (hatch, sedã, SUV, picape cabine simples ou dupla) e das medidas aproximadas de cada carro
+(comprimento, largura, altura e entre-eixos). Cada peça já nasce separada e com o ID da taxonomia.
+
+São formas genéricas: não copiam o desenho nem usam logotipos das montadoras, e o nome do carro aparece só como texto.
+Também há quatro genéricos (hatch, sedã, SUV, picape) para outras marcas. Ao cadastrar um veículo, o modelo 3D é
+escolhido sozinho quando a marca e o modelo batem com um da lista. O carro-conceito em GLB continua como modelo de teste.
+
 ## Como funciona o 3D
 
 - `public/models/*.glb`: modelos-base por carroceria (glTF binário, comprimido com meshopt).

@@ -10,10 +10,13 @@ export const clientesExemplo: Cliente[] = [
 ]
 
 export const veiculosExemplo: Veiculo[] = [
-  { id: 'vei-1', clienteId: 'cli-1', placa: 'BRA2E19', marca: 'Chevrolet', modelo: 'Onix LT', ano: 2021, cor: '#b3121e', corNome: 'Vermelho', km: 48210, modeloBase: 'hatch-concept', status: 'em_servico', criadoEm: d('2026-06-02T10:05:00') },
-  { id: 'vei-2', clienteId: 'cli-2', placa: 'QWE4F56', marca: 'Hyundai', modelo: 'HB20 Comfort', ano: 2019, cor: '#d9dde2', corNome: 'Prata', km: 87340, modeloBase: 'hatch-concept', status: 'aguardando', criadoEm: d('2026-08-14T09:40:00') },
-  { id: 'vei-3', clienteId: 'cli-3', placa: 'RTY7G89', marca: 'Fiat', modelo: 'Argo Drive', ano: 2023, cor: '#1f3a68', corNome: 'Azul', km: 15200, modeloBase: 'hatch-concept', status: 'pronto', criadoEm: d('2026-10-03T15:30:00') },
-  { id: 'vei-4', clienteId: 'cli-4', placa: 'MNB1C23', marca: 'Volkswagen', modelo: 'Gol 1.0', ano: 2016, cor: '#f2f2f0', corNome: 'Branco', km: 132900, modeloBase: 'hatch-concept', status: 'em_inspecao', criadoEm: d('2026-11-21T11:10:00') },
+  { id: 'vei-1', clienteId: 'cli-1', placa: 'BRA2E19', marca: 'Volkswagen', modelo: 'Polo Highline', ano: 2021, cor: '#b3121e', corNome: 'Vermelho', km: 48210, modeloBase: 'vw-polo', status: 'em_servico', criadoEm: d('2026-06-02T10:05:00') },
+  { id: 'vei-2', clienteId: 'cli-2', placa: 'QWE4F56', marca: 'Renault', modelo: 'Kwid Zen', ano: 2019, cor: '#d9dde2', corNome: 'Prata', km: 87340, modeloBase: 'renault-kwid', status: 'aguardando', criadoEm: d('2026-08-14T09:40:00') },
+  { id: 'vei-3', clienteId: 'cli-3', placa: 'RTY7G89', marca: 'Ford', modelo: 'Ka Sedan SE', ano: 2020, cor: '#1f3a68', corNome: 'Azul', km: 61200, modeloBase: 'ford-ka-sedan', status: 'pronto', criadoEm: d('2026-10-03T15:30:00') },
+  { id: 'vei-4', clienteId: 'cli-4', placa: 'MNB1C23', marca: 'Volkswagen', modelo: 'Gol 1.0', ano: 2016, cor: '#f2f2f0', corNome: 'Branco', km: 132900, modeloBase: 'vw-gol', status: 'em_inspecao', criadoEm: d('2026-11-21T11:10:00') },
+  { id: 'vei-5', clienteId: 'cli-2', placa: 'FRD3R45', marca: 'Ford', modelo: 'Ranger XLS', ano: 2022, cor: '#141518', corNome: 'Preto', km: 54300, modeloBase: 'ford-ranger', status: 'aguardando', criadoEm: d('2026-12-01T08:30:00') },
+  { id: 'vei-6', clienteId: 'cli-3', placa: 'TCR8S12', marca: 'Volkswagen', modelo: 'T-Cross Comfortline', ano: 2023, cor: '#6b7078', corNome: 'Cinza', km: 22100, modeloBase: 'vw-tcross', status: 'aguardando', criadoEm: d('2026-12-12T10:00:00') },
+  { id: 'vei-7', clienteId: 'cli-4', placa: 'DST5T67', marca: 'Renault', modelo: 'Duster Intense', ano: 2021, cor: '#2f5d3a', corNome: 'Verde', km: 70450, modeloBase: 'renault-duster', status: 'entregue', criadoEm: d('2026-09-18T16:00:00') },
 ]
 
 const s = (id: string, nome: string, categoria: ItemCatalogo['categoria'], preco: number, maoDeObra: number, tempoHoras: number, pecas: string[], tipo: ItemCatalogo['tipo'] = 'servico'): ItemCatalogo =>

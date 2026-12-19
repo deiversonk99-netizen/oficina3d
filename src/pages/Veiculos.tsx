@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { gravar, novoId, useDados } from '../data'
 import { STATUS_PATIO, type Cliente, type StatusPatio, type Veiculo } from '../data/types'
-import { MODELOS } from '../viewer/models'
+import { MODELOS, sugerirModelo } from '../viewer/models'
 import { dataCurta, km } from '../util'
 
 const CORES = [
@@ -83,7 +83,7 @@ function FormVeiculo({ veiculo, clientes, onFechar }: { veiculo: Veiculo | null;
   const [v, setV] = useState<Veiculo>(
     veiculo ?? {
       id: novoId('vei'), clienteId: clientes[0]?.id ?? '', placa: '', marca: '', modelo: '', ano: new Date().getFullYear(),
-      cor: CORES[0][1], corNome: CORES[0][0], km: 0, modeloBase: MODELOS[0].id, status: 'aguardando', criadoEm: new Date().toISOString(),
+      cor: CORES[0][1], corNome: CORES[0][0], km: 0, modeloBase: 'generico-hatch', status: 'aguardando', criadoEm: new Date().toISOString(),
     },
   )
   const [novoCliente, setNovoCliente] = useState(clientes.length === 0)
@@ -125,8 +125,8 @@ function FormVeiculo({ veiculo, clientes, onFechar }: { veiculo: Veiculo | null;
             <button className="link" onClick={() => setNovoCliente(!novoCliente)}>{novoCliente ? 'Escolher cliente existente' : '+ Cadastrar novo cliente'}</button>
           </div>
           <label className="campo"><span>Placa</span><input value={v.placa} placeholder="ABC1D23" onChange={(e) => set({ placa: e.target.value.toUpperCase() })} /></label>
-          <label className="campo"><span>Marca</span><input value={v.marca} onChange={(e) => set({ marca: e.target.value })} /></label>
-          <label className="campo"><span>Modelo</span><input value={v.modelo} onChange={(e) => set({ modelo: e.target.value })} /></label>
+          <label className="campo"><span>Marca</span><input value={v.marca} onChange={(e) => set({ marca: e.target.value, modeloBase: sugerirModelo(e.target.value, v.modelo) ?? v.modeloBase })} /></label>
+          <label className="campo"><span>Modelo</span><input value={v.modelo} onChange={(e) => set({ modelo: e.target.value, modeloBase: sugerirModelo(v.marca, e.target.value) ?? v.modeloBase })} /></label>
           <label className="campo"><span>Ano</span><input type="number" value={v.ano} onChange={(e) => set({ ano: Number(e.target.value) })} /></label>
           <label className="campo"><span>Km</span><input type="number" value={v.km} onChange={(e) => set({ km: Number(e.target.value) })} /></label>
           <label className="campo">
@@ -138,8 +138,16 @@ function FormVeiculo({ veiculo, clientes, onFechar }: { veiculo: Veiculo | null;
           <label className="campo col2">
             <span>Modelo 3D (carroceria)</span>
             <select value={v.modeloBase} onChange={(e) => set({ modeloBase: e.target.value })}>
-              {MODELOS.map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}
+              {['Volkswagen', 'Renault', 'Ford'].map((marca) => (
+                <optgroup key={marca} label={marca}>
+                  {MODELOS.filter((m) => m.marca === marca).map((m) => <option key={m.id} value={m.id}>{m.nome} ({m.carroceria})</option>)}
+                </optgroup>
+              ))}
+              <optgroup label="Outras marcas (genérico por carroceria)">
+                {MODELOS.filter((m) => !m.marca).map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}
+              </optgroup>
             </select>
+            <small className="muted">Escolhido sozinho quando a marca e o modelo batem com um carro da lista.</small>
           </label>
           <div className="campo col2">
             <span>Cor (aplicada no modelo 3D)</span>
