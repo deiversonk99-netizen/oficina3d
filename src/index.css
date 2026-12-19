@@ -266,3 +266,7 @@ input.inline.medio { width: 110px; text-align: right; }
   .vistas img, .avarias-doc li, tr { break-inside: avoid; }
   input.inline { border: 0; padding: 0; }
 }
+
+.chip.cor { width: 26px; height: 26px; padding: 0; border: 2px solid #fff; box-shadow: 0 0 0 1px var(--linha); }
+.chip.cor.ativo { box-shadow: 0 0 0 2px var(--azul); }
+.pequeno-titulo { font-size: 12px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); margin: 12px 0 4px; }

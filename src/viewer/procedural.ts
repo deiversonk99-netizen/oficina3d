@@ -1,11 +1,42 @@
 import * as THREE from 'three'
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 
 /**
- * Gerador de carros 3D no navegador, por carroceria, já dividido em peças com o ID da taxonomia.
- * Não copia o desenho de nenhuma montadora: é uma forma genérica de hatch, sedã, SUV ou picape
- * nas medidas aproximadas do carro escolhido, sem logotipos.
+ * Gerador de carros 3D no navegador, já dividido em peças com o ID da taxonomia.
+ *
+ * A carroceria é uma superfície "lofted": uma seção transversal por estação ao longo do
+ * comprimento. A seção tem faixas fixas (assoalho, saia, lateral, vidros, teto) e as estações
+ * caem exatamente nas linhas de porta, para-brisa e caixas de roda. Assim cada peça é um
+ * retângulo limpo da grade, sem serrilhado.
+ *
+ * Não copia o desenho de nenhuma montadora: cada carro é uma forma genérica com as proporções
+ * aproximadas do modelo (medidas, altura do capô, inclinação do para-brisa, traseira), sem logotipo.
  */
 export type Carroceria = 'hatch' | 'sedan' | 'suv' | 'picape_simples' | 'picape_dupla'
+
+export type Estilo = {
+  capo: number // comprimento do capô (fração do comprimento)
+  parabrisa: number // projeção do para-brisa em z
+  vidroTras: number // projeção do vidro traseiro em z
+  tampa: number // comprimento do porta-malas (sedã) ou da caçamba (picape)
+  alturaCapo: number // altura na base do para-brisa (fração da altura)
+  alturaBico: number // altura da frente do capô
+  alturaTraseira: number // altura da borda traseira inferior da tampa
+  alturaTampa: number // topo da tampa traseira (hatch/SUV), do porta-malas (sedã) ou da caçamba
+  tetoTras: number // altura do teto no fim do vidro traseiro
+  cinturaF: number
+  cinturaT: number
+  parachoque: number // altura da linha do para-choque
+  recolhimento: number // inclinação dos vidros laterais
+  arredFrente: number // arredondamento da frente vista de cima
+  arredTras: number
+  faixaFarol: [number, number] // fração da faixa lateral ocupada pelos faróis (de baixo para cima)
+  larguraGrade: number // fração da largura da frente
+  moldura: boolean // molduras pretas de SUV
+  rack: boolean // barras no teto
+  portaFrente: number // comprimento da porta dianteira (fração)
+  portaTras: number // 0 = sem porta traseira
+}
 
 export type ParamsCarro = {
   carroceria: Carroceria
@@ -15,274 +46,356 @@ export type ParamsCarro = {
   entreEixos: number
   raioRoda?: number
   vaoLivre?: number
+  estilo?: Partial<Estilo>
 }
 
-type Perfil = {
-  /** linha de cima: [z normalizado (0 = traseira, 1 = frente), altura relativa, peça do trecho que termina aqui] */
-  topo: [number, number, string][]
-  cintura: number // linha de base dos vidros (fração da altura)
-  vidros: [number, number] // faixa em z com vidros laterais
-  portaDianteira: [number, number]
-  portaTraseira?: [number, number]
-  traseiraCacamba?: boolean
+const BASE: Record<Carroceria, Estilo> = {
+  hatch: {
+    capo: 0.25, parabrisa: 0.165, vidroTras: 0.115, tampa: 0, alturaCapo: 0.63, alturaBico: 0.56, alturaTraseira: 0.5,
+    alturaTampa: 0.69, tetoTras: 0.94, cinturaF: 0.6, cinturaT: 0.63, parachoque: 0.37, recolhimento: 0.27,
+    arredFrente: 0.13, arredTras: 0.1, faixaFarol: [0.35, 1], larguraGrade: 0.42, moldura: false, rack: false,
+    portaFrente: 0.255, portaTras: 0.2,
+  },
+  sedan: {
+    capo: 0.245, parabrisa: 0.16, vidroTras: 0.15, tampa: 0.17, alturaCapo: 0.63, alturaBico: 0.56, alturaTraseira: 0.52,
+    alturaTampa: 0.67, tetoTras: 0.96, cinturaF: 0.6, cinturaT: 0.64, parachoque: 0.37, recolhimento: 0.27,
+    arredFrente: 0.12, arredTras: 0.11, faixaFarol: [0.35, 1], larguraGrade: 0.42, moldura: false, rack: false,
+    portaFrente: 0.235, portaTras: 0.19,
+  },
+  suv: {
+    capo: 0.25, parabrisa: 0.15, vidroTras: 0.065, tampa: 0, alturaCapo: 0.7, alturaBico: 0.65, alturaTraseira: 0.5,
+    alturaTampa: 0.66, tetoTras: 0.96, cinturaF: 0.61, cinturaT: 0.64, parachoque: 0.38, recolhimento: 0.24,
+    arredFrente: 0.11, arredTras: 0.08, faixaFarol: [0.32, 1], larguraGrade: 0.44, moldura: true, rack: true,
+    portaFrente: 0.25, portaTras: 0.2,
+  },
+  picape_simples: {
+    capo: 0.25, parabrisa: 0.15, vidroTras: 0.012, tampa: 0.4, alturaCapo: 0.67, alturaBico: 0.6, alturaTraseira: 0.52,
+    alturaTampa: 0.62, tetoTras: 0.97, cinturaF: 0.62, cinturaT: 0.63, parachoque: 0.38, recolhimento: 0.22,
+    arredFrente: 0.11, arredTras: 0.05, faixaFarol: [0.35, 1], larguraGrade: 0.42, moldura: false, rack: false,
+    portaFrente: 0.25, portaTras: 0,
+  },
+  picape_dupla: {
+    capo: 0.24, parabrisa: 0.14, vidroTras: 0.012, tampa: 0.31, alturaCapo: 0.7, alturaBico: 0.65, alturaTraseira: 0.52,
+    alturaTampa: 0.62, tetoTras: 0.97, cinturaF: 0.63, cinturaT: 0.64, parachoque: 0.39, recolhimento: 0.2,
+    arredFrente: 0.1, arredTras: 0.04, faixaFarol: [0.32, 1], larguraGrade: 0.46, moldura: true, rack: false,
+    portaFrente: 0.2, portaTras: 0.16,
+  },
 }
 
-function perfil(c: Carroceria): Perfil {
-  switch (c) {
-    case 'sedan':
-      return {
-        topo: [[0, 0.5, ''], [0.025, 0.66, 'tampa_traseira'], [0.17, 0.69, 'tampa_traseira'], [0.33, 0.97, 'vidro_traseiro'], [0.38, 1, 'teto'], [0.585, 1, 'teto'], [0.735, 0.665, 'para_brisa'], [0.985, 0.55, 'capo'], [1, 0.44, 'capo']],
-        cintura: 0.6, vidros: [0.25, 0.69], portaDianteira: [0.535, 0.725], portaTraseira: [0.35, 0.535],
-      }
-    case 'suv':
-      return {
-        topo: [[0, 0.48, ''], [0.02, 0.64, 'tampa_traseira'], [0.075, 0.95, 'vidro_traseiro'], [0.12, 1, 'teto'], [0.6, 1, 'teto'], [0.725, 0.72, 'para_brisa'], [0.985, 0.62, 'capo'], [1, 0.5, 'capo']],
-        cintura: 0.6, vidros: [0.1, 0.685], portaDianteira: [0.5, 0.715], portaTraseira: [0.285, 0.5],
-      }
-    case 'picape_dupla':
-      return {
-        topo: [[0, 0.52, ''], [0.012, 0.6, 'tampa_cacamba'], [0.325, 0.6, 'cacamba'], [0.334, 0.66, 'vidro_traseiro'], [0.342, 0.97, 'vidro_traseiro'], [0.36, 1, 'teto'], [0.6, 1, 'teto'], [0.73, 0.71, 'para_brisa'], [0.985, 0.6, 'capo'], [1, 0.48, 'capo']],
-        cintura: 0.64, vidros: [0.37, 0.69], portaDianteira: [0.525, 0.725], portaTraseira: [0.34, 0.525], traseiraCacamba: true,
-      }
-    case 'picape_simples':
-      return {
-        topo: [[0, 0.52, ''], [0.012, 0.6, 'tampa_cacamba'], [0.42, 0.6, 'cacamba'], [0.429, 0.66, 'vidro_traseiro'], [0.437, 0.97, 'vidro_traseiro'], [0.455, 1, 'teto'], [0.6, 1, 'teto'], [0.73, 0.69, 'para_brisa'], [0.985, 0.57, 'capo'], [1, 0.46, 'capo']],
-        cintura: 0.64, vidros: [0.465, 0.69], portaDianteira: [0.47, 0.725], traseiraCacamba: true,
-      }
-    default:
-      return {
-        topo: [[0, 0.5, ''], [0.03, 0.68, 'tampa_traseira'], [0.14, 0.93, 'vidro_traseiro'], [0.21, 1, 'teto'], [0.55, 1, 'teto'], [0.72, 0.66, 'para_brisa'], [0.985, 0.54, 'capo'], [1, 0.43, 'capo']],
-        cintura: 0.58, vidros: [0.17, 0.67], portaDianteira: [0.5, 0.705], portaTraseira: [0.29, 0.5],
-      }
+/** Interpolação cúbica monotônica (curvas suaves sem ultrapassar os pontos). */
+function pchip(xs: number[], ys: number[]) {
+  const n = xs.length
+  const h: number[] = [], d: number[] = [], m: number[] = new Array(n).fill(0)
+  for (let i = 0; i < n - 1; i++) {
+    h.push(Math.max(1e-6, xs[i + 1] - xs[i]))
+    d.push((ys[i + 1] - ys[i]) / h[i])
   }
-}
-
-function interpTopo(t: Perfil['topo'], z: number): { y: number; parte: string } {
-  for (let i = 1; i < t.length; i++) {
-    if (z <= t[i][0] || i === t.length - 1) {
-      const [z0, y0] = t[i - 1]
-      const [z1, y1, parte] = t[i]
-      const k = z1 > z0 ? Math.min(1, Math.max(0, (z - z0) / (z1 - z0))) : 1
-      const s = k * k * (3 - 2 * k) * 0.35 + k * 0.65 // leve suavização
-      return { y: y0 + (y1 - y0) * s, parte }
+  m[0] = d[0]
+  m[n - 1] = d[n - 2]
+  for (let i = 1; i < n - 1; i++) {
+    if (d[i - 1] * d[i] <= 0) m[i] = 0
+    else {
+      const w1 = 2 * h[i] + h[i - 1], w2 = h[i] + 2 * h[i - 1]
+      m[i] = (w1 + w2) / (w1 / d[i - 1] + w2 / d[i])
     }
   }
-  return { y: t[t.length - 1][1], parte: t[t.length - 1][2] }
+  return (x: number) => {
+    let i = 0
+    while (i < n - 2 && x > xs[i + 1]) i++
+    const t = Math.min(1, Math.max(0, (x - xs[i]) / h[i]))
+    const t2 = t * t, t3 = t2 * t
+    return (2 * t3 - 3 * t2 + 1) * ys[i] + (t3 - 2 * t2 + t) * h[i] * m[i] + (-2 * t3 + 3 * t2) * ys[i + 1] + (t3 - t2) * h[i] * m[i + 1]
+  }
 }
 
 export const MATERIAIS = () => ({
-  Pintura: new THREE.MeshPhysicalMaterial({ name: 'Pintura', color: '#b3121e', metalness: 0.45, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.08, side: THREE.DoubleSide }),
-  Vidro: new THREE.MeshPhysicalMaterial({ name: 'Vidro', color: '#0f151d', metalness: 0.3, roughness: 0.05, clearcoat: 1, side: THREE.DoubleSide }),
-  Plastico: new THREE.MeshStandardMaterial({ name: 'Plastico', color: '#1c1e22', roughness: 0.75, side: THREE.DoubleSide }),
-  Farol: new THREE.MeshPhysicalMaterial({ name: 'Farol', color: '#e8eef5', metalness: 0.85, roughness: 0.08, emissive: '#5b6470', emissiveIntensity: 0.25, side: THREE.DoubleSide }),
-  Lanterna: new THREE.MeshPhysicalMaterial({ name: 'Lanterna', color: '#e0242e', metalness: 0.1, roughness: 0.1, emissive: '#6a0610', emissiveIntensity: 1, side: THREE.DoubleSide }),
-  Capota: new THREE.MeshStandardMaterial({ name: 'Capota', color: '#24262a', roughness: 0.85, side: THREE.DoubleSide }),
-  Pneu: new THREE.MeshStandardMaterial({ name: 'Pneu', color: '#191919', roughness: 0.92 }),
-  Roda: new THREE.MeshStandardMaterial({ name: 'Roda', color: '#c9cdd3', metalness: 0.9, roughness: 0.28 }),
+  Pintura: new THREE.MeshPhysicalMaterial({ name: 'Pintura', color: '#b3121e', metalness: 0.5, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.06, side: THREE.DoubleSide }),
+  Vidro: new THREE.MeshPhysicalMaterial({ name: 'Vidro', color: '#0b1118', metalness: 0.2, roughness: 0.04, clearcoat: 1, side: THREE.DoubleSide }),
+  Plastico: new THREE.MeshStandardMaterial({ name: 'Plastico', color: '#18191c', roughness: 0.7, side: THREE.DoubleSide }),
+  Grade: new THREE.MeshStandardMaterial({ name: 'Grade', color: '#0d0e10', roughness: 0.5, metalness: 0.3, side: THREE.DoubleSide }),
+  Farol: new THREE.MeshPhysicalMaterial({ name: 'Farol', color: '#dfe6ee', metalness: 0.9, roughness: 0.06, clearcoat: 1, emissive: '#7d8896', emissiveIntensity: 0.35, side: THREE.DoubleSide }),
+  Lanterna: new THREE.MeshPhysicalMaterial({ name: 'Lanterna', color: '#7a0710', metalness: 0.3, roughness: 0.05, clearcoat: 1, emissive: '#c0101c', emissiveIntensity: 0.6, side: THREE.DoubleSide }),
+  Capota: new THREE.MeshStandardMaterial({ name: 'Capota', color: '#222428', roughness: 0.9, side: THREE.DoubleSide }),
+  Pneu: new THREE.MeshStandardMaterial({ name: 'Pneu', color: '#161616', roughness: 0.95 }),
+  Roda: new THREE.MeshStandardMaterial({ name: 'Roda', color: '#cfd3d8', metalness: 0.92, roughness: 0.22 }),
+  Freio: new THREE.MeshStandardMaterial({ name: 'Freio', color: '#6d7075', metalness: 0.8, roughness: 0.45 }),
   Placa: new THREE.MeshStandardMaterial({ name: 'Placa', color: '#f4f6f8', roughness: 0.5 }),
-  Fundo: new THREE.MeshStandardMaterial({ name: 'Fundo', color: '#111214', roughness: 0.9, side: THREE.DoubleSide }),
+  Fundo: new THREE.MeshStandardMaterial({ name: 'Fundo', color: '#0e0f11', roughness: 0.95, side: THREE.DoubleSide }),
 })
+type Mats = ReturnType<typeof MATERIAIS>
 
-const materialDaParte = (p: string): string => {
-  if (p.startsWith('vidro') || p === 'para_brisa') return 'Vidro'
-  if (p.startsWith('farol')) return 'Farol'
-  if (p.startsWith('lanterna')) return 'Lanterna'
-  if (p === 'grade_dianteira' || p.startsWith('coluna')) return 'Plastico'
-  if (p === 'cacamba') return 'Capota'
-  if (p === '__fundo') return 'Fundo'
-  return 'Pintura'
+// Faixas da seção (segmentos por meia seção, de baixo para cima)
+const NF = 2, NE = 1, NS1 = 6, NS2 = 9, NG = 6, NR = 10
+const K = NF + NE + NS1 + NS2 + NG + NR
+type Faixa = 'fundo' | 'saia' | 'lateral' | 'vidro' | 'teto'
+function faixaDe(j: number): [Faixa, number, number] {
+  if (j < NF + NE) return ['fundo', j, NF + NE]
+  if (j < NF + NE + NS1) return ['saia', j - NF - NE, NS1]
+  if (j < NF + NE + NS1 + NS2) return ['lateral', j - NF - NE - NS1, NS2]
+  if (j < NF + NE + NS1 + NS2 + NG) return ['vidro', j - NF - NE - NS1 - NS2, NG]
+  return ['teto', j - NF - NE - NS1 - NS2 - NG, NR]
 }
 
 export function gerarCarro(params: ParamsCarro): THREE.Group {
   const L = params.comprimento, W = params.largura, H = params.altura
-  const pf = perfil(params.carroceria)
-  const grande = params.carroceria !== 'hatch' && params.carroceria !== 'sedan'
+  const tipo = params.carroceria
+  const e: Estilo = { ...BASE[tipo], ...params.estilo }
+  const picape = tipo.startsWith('picape')
+  const grande = tipo !== 'hatch' && tipo !== 'sedan'
   const r = params.raioRoda ?? (grande ? 0.34 : 0.3)
   const c = params.vaoLivre ?? (grande ? 0.2 : 0.15)
   const balanco = L - params.entreEixos
   const zTras = (balanco * 0.44) / L
   const zFrente = 1 - (balanco * 0.56) / L
-  const larguraPneu = grande ? 0.24 : 0.2
-  const raioCaixa = r * 1.14
+  const larguraPneu = grande ? 0.235 : 0.195
+  const R = r * 1.13 // raio da caixa de roda
+  const Rn = R / L
   const mats = MATERIAIS()
   const zAbs = (zn: number) => (zn - 0.5) * L
 
-  // ---- estações ao longo do comprimento (mais densas nas quinas do perfil)
+  // ---- perfil lateral (linha de cima) a partir do estilo
+  const zPara = 1 - e.capo // base do para-brisa
+  const zTetoF = zPara - e.parabrisa
+  type Ponto = [number, number, string]
+  let topo: Ponto[]
+  let zTetoT: number
+  let zVidroT: number
+  if (tipo === 'sedan') {
+    const zt = e.tampa
+    zTetoT = zt + e.vidroTras
+    topo = [[0, e.alturaTraseira, ''], [0.02, e.alturaTampa - 0.01, 'tampa_traseira'], [zt, e.alturaTampa + 0.02, 'tampa_traseira'], [zTetoT, e.tetoTras, 'vidro_traseiro'], [zTetoT + 0.04, 1, 'teto'], [zTetoF, 1, 'teto'], [zPara, e.alturaCapo, 'para_brisa'], [0.975, e.alturaBico, 'capo'], [1, e.alturaBico - 0.06, 'capo']]
+    zVidroT = zTetoT + 0.045
+  } else if (picape) {
+    const zc = e.tampa
+    zTetoT = zc + 0.03
+    topo = [[0, e.alturaTraseira, ''], [0.012, e.alturaTampa, 'tampa_cacamba'], [zc - 0.006, e.alturaTampa, 'cacamba'], [zc + 0.004, e.alturaTampa + 0.05, 'vidro_traseiro'], [zc + 0.012, e.tetoTras, 'vidro_traseiro'], [zc + 0.03, 1, 'teto'], [zTetoF, 1, 'teto'], [zPara, e.alturaCapo, 'para_brisa'], [0.975, e.alturaBico, 'capo'], [1, e.alturaBico - 0.06, 'capo']]
+    zVidroT = zc + 0.035
+  } else {
+    const zv = 0.025 + e.vidroTras
+    zTetoT = zv + 0.035
+    topo = [[0, e.alturaTraseira, ''], [0.025, e.alturaTampa, 'tampa_traseira'], [zv, e.tetoTras, 'vidro_traseiro'], [zTetoT, 1, 'teto'], [zTetoF, 1, 'teto'], [zPara, e.alturaCapo, 'para_brisa'], [0.975, e.alturaBico, 'capo'], [1, e.alturaBico - 0.06, 'capo']]
+    zVidroT = zTetoT + 0.01
+  }
+  const curvaTopo = pchip(topo.map((p) => p[0]), topo.map((p) => p[1]))
+  const parteTopo = (z: number) => {
+    for (let i = 1; i < topo.length; i++) if (z <= topo[i][0]) return topo[i][2]
+    return topo[topo.length - 1][2]
+  }
+
+  // portas e vidros
+  const pF1 = zPara - 0.006
+  const pF0 = pF1 - e.portaFrente
+  const pT0 = e.portaTras > 0 ? pF0 - e.portaTras : pF0
+  const vidroF = zPara - 0.03
+
+  // ---- estações em z (densas nas quinas e exatamente nas linhas de peça)
   const est = new Set<number>()
-  for (let i = 0; i <= 90; i++) est.add(i / 90)
-  for (const [z] of pf.topo) for (const d of [-0.004, 0, 0.004]) est.add(Math.min(1, Math.max(0, z + d)))
-  for (const zw of [zTras, zFrente]) for (let k = -12; k <= 12; k++) est.add(zw + (k / 12) * (raioCaixa / L) * 1.05)
-  for (const z of [...pf.portaDianteira, ...(pf.portaTraseira ?? []), ...pf.vidros]) est.add(z)
-  const zs = [...est].filter((z) => z >= 0 && z <= 1).sort((a, b) => a - b)
+  for (let i = 0; i <= 110; i++) est.add(i / 110)
+  for (const z of [pF0, pF1, pT0, zPara, zTetoF, zTetoT, zVidroT, vidroF, 0.045, 0.955, 0.975, 0.025, 0.012, 0.02]) est.add(z)
+  for (const [z] of topo) est.add(z)
+  for (const zw of [zTras, zFrente]) {
+    for (let k = -16; k <= 16; k++) est.add(zw + Rn * Math.sin((k / 16) * (Math.PI / 2)))
+    est.add(zw - Rn * 1.0005)
+    est.add(zw + Rn * 1.0005)
+    est.add(zw - Rn - 0.012)
+    est.add(zw + Rn + 0.012)
+  }
+  const zs = [...est].filter((z) => z >= 0 && z <= 1).sort((a, b) => a - b).filter((z, i, a) => i === 0 || z - a[i - 1] > 1e-4)
 
-  const yBase = (zn: number) => c + 0.1 * Math.pow(Math.max(0, Math.abs(zn - 0.5) * 2 - 0.82) / 0.18, 2)
-  const planta = (zn: number) => 0.84 + 0.16 * Math.sqrt(Math.max(0, 1 - Math.pow(2 * zn - 1, 10)))
-  const cinturaAbs = pf.cintura * H
+  const planta = (zn: number) => {
+    const zf = 0.15
+    let k = 1
+    if (zn > 1 - zf) k -= e.arredFrente * Math.pow((zn - (1 - zf)) / zf, 2.2)
+    if (zn < zf) k -= e.arredTras * Math.pow((zf - zn) / zf, 2.2)
+    return k
+  }
+  const yBase = (zn: number) => c + 0.09 * Math.pow(Math.max(0, Math.abs(zn - 0.5) * 2 - 0.84) / 0.16, 2)
+  const cintura = (zn: number) => (e.cinturaT + (e.cinturaF - e.cinturaT) * zn) * H
 
-  // ---- anel (seção transversal) superelíptico com recolhimento acima da cintura
-  const K = 40 // pontos por meio anel
-    function secao(zn: number) {
-    const top = interpTopo(pf.topo, zn).y * H
+  // ---- seção transversal: K+1 pontos de baixo (centro) até o topo (centro), lado positivo
+  function secao(zn: number): [number, number][] {
+    const top = curvaTopo(zn) * H
     const bot = yBase(zn)
     const meia = (W / 2) * planta(zn)
-    const bc = Math.min(top - 0.07, cinturaAbs)
-    const g = Math.max(0, top - bc)
-    const k = Math.min(1, g / (0.3 * H))
-    const xT = meia * (1 - 0.3 * k)
-    const ym = bot + 0.5 * (bc - bot)
-    // polilinha densa: canto inferior, lateral reta, vidro/ombro e teto
-    const densa: [number, number][] = []
-    const N1 = 24
-    for (let i = 0; i <= N1; i++) {
-      const th = -Math.PI / 2 + (Math.PI / 2) * (i / N1)
-      const ex = Math.pow(Math.abs(Math.cos(th)), 2 / 4)
-      const ey = -Math.pow(Math.abs(Math.sin(th)), 2 / 4)
-      densa.push([meia * ex, ym + (ym - bot) * ey])
+    const za = zAbs(zn)
+    let yb = bot
+    for (const zw of [zTras, zFrente]) {
+      const dz = za - zAbs(zw)
+      if (Math.abs(dz) < R) yb = Math.max(yb, r + Math.sqrt(R * R - dz * dz))
     }
-    densa.push([meia, bc])
-    const P0: [number, number] = [meia, bc]
-    const P1: [number, number] = [meia + 0.88 * (xT - meia), bc + 0.88 * (top - bc)]
-    const P2: [number, number] = [xT * 0.4, top + 0.012]
-    const P3: [number, number] = [0, top + 0.015]
-    for (let i = 1; i <= 40; i++) {
-      const t = i / 40, u = 1 - t
-      densa.push([
-        u * u * u * P0[0] + 3 * u * u * t * P1[0] + 3 * u * t * t * P2[0] + t * t * t * P3[0],
-        u * u * u * P0[1] + 3 * u * u * t * P1[1] + 3 * u * t * t * P2[1] + t * t * t * P3[1],
-      ])
-    }
-    // reamostra por comprimento de arco em K+1 pontos (mesma topologia em todas as estações)
-    const acum = [0]
-    for (let i = 1; i < densa.length; i++) acum.push(acum[i - 1] + Math.hypot(densa[i][0] - densa[i - 1][0], densa[i][1] - densa[i - 1][1]))
-    const total = acum[acum.length - 1]
+    const D = larguraPneu * 1.3
+    const yBelt = Math.min(cintura(zn), top - 0.075)
+    const yBump = Math.min(Math.max(yb + 0.012, e.parachoque * H), yBelt - 0.02)
+    const s1base = Math.min(yb, yBump - 0.01)
     const pts: [number, number][] = []
-    let j = 1
-    for (let i = 0; i <= K; i++) {
-      const alvo = (total * i) / K
-      while (j < acum.length - 1 && acum[j] < alvo) j++
-      const t = (alvo - acum[j - 1]) / Math.max(1e-9, acum[j] - acum[j - 1])
-      pts.push([densa[j - 1][0] + (densa[j][0] - densa[j - 1][0]) * t, densa[j - 1][1] + (densa[j][1] - densa[j - 1][1]) * t])
+    pts.push([0, bot], [meia - D, bot], [meia - D, Math.max(bot, s1base)])
+    for (let i = 0; i < NS1; i++) {
+      const t = i / NS1
+      const tuck = 1 - 0.045 * Math.pow(1 - t, 2)
+      pts.push([meia * tuck - (i === 0 ? 0.02 : 0), s1base + (yBump - s1base) * t])
     }
-    pts[0] = [0, bot]
-    pts[K] = [0, top + 0.015]
+    const yVinco = yBump + 0.72 * (yBelt - yBump)
+    for (let i = 0; i < NS2; i++) {
+      const t = i / NS2
+      const y = yBump + (yBelt - yBump) * t
+      const bojo = 0.006 * Math.sin(Math.PI * t) + 0.01 * Math.exp(-Math.pow((y - yVinco) / 0.035, 2))
+      pts.push([meia * (1 + bojo), y])
+    }
+    const altG = top - yBelt
+    const k = Math.min(1, Math.max(0, altG / (0.3 * H)))
+    const raioTeto = Math.min(0.1, altG * 0.33)
+    const yTopoG = top - raioTeto
+    const xT = meia * (1 - e.recolhimento * k) - (1 - k) * 0.01
+    const xBelt = meia * (1 - 0.012 * k)
+    for (let i = 0; i < NG; i++) {
+      const t = i / NG
+      pts.push([xBelt + (xT - xBelt) * t, yBelt + (yTopoG - yBelt) * t])
+    }
+    const nE = 2.4
+    for (let i = 0; i <= NR; i++) {
+      const th = (Math.PI / 2) * (i / NR)
+      const x = xT * Math.pow(Math.cos(th), 2 / nE)
+      const y = yTopoG + (top - yTopoG) * Math.pow(Math.sin(th), 2 / nE) + 0.012 * (1 - Math.pow(x / Math.max(xT, 1e-6), 2))
+      pts.push([i === NR ? 0 : x, y])
+    }
     return pts
   }
 
-  // ---- vértices: corpo + tampas frontal e traseira
+  // ---- vértices e quads do corpo
   const pos: number[] = []
-  const anel = 2 * K // pontos por anel fechado (sem repetir)
-  const idxAnel: number[][] = []
+  const anel = 2 * K
+  type Quad = { v: [number, number, number, number]; z: number; j: number; lado: number; face?: 'F' | 'T'; u?: number }
+  const quads: Quad[] = []
+  const aneis: number[][] = []
   for (const zn of zs) {
     const pts = secao(zn)
     const base = pos.length / 3
     const z = zAbs(zn)
-    // direita (x negativo) de baixo para cima, depois esquerda de cima para baixo
     for (let i = 0; i < K; i++) pos.push(-pts[i][0], pts[i][1], z)
     for (let i = K; i > 0; i--) pos.push(pts[i][0], pts[i][1], z)
-    idxAnel.push(Array.from({ length: anel }, (_, j) => base + j))
+    aneis.push(Array.from({ length: anel }, (_, j) => base + j))
   }
-  const quads: [number, number, number, number][] = []
   for (let s = 0; s < zs.length - 1; s++) {
-    for (let j = 0; j < anel; j++) {
-      const a = idxAnel[s][j], b = idxAnel[s][(j + 1) % anel], cc = idxAnel[s + 1][(j + 1) % anel], d = idxAnel[s + 1][j]
-      quads.push([a, d, cc, b])
+    for (let a = 0; a < anel; a++) {
+      const b = (a + 1) % anel
+      const direita = a < K
+      const j = direita ? a : anel - 1 - a // segmento entre os pontos j e j+1 da meia seção
+      quads.push({ v: [aneis[s][a], aneis[s + 1][a], aneis[s + 1][b], aneis[s][b]], z: (zs[s] + zs[s + 1]) / 2, j, lado: direita ? -1 : 1 })
     }
   }
-  // tampas: anéis concêntricos até o centro
+
+  // ---- frente e traseira: linhas horizontais ligando o ponto j da direita ao da esquerda
+  const colunas = [...new Set([-1, -0.9, -0.74, -e.larguraGrade, -0.25, 0, 0.25, e.larguraGrade, 0.74, 0.9, 1])].sort((a, b) => a - b)
   function tampa(s: number, sentido: 1 | -1) {
-    const anelExt = idxAnel[s]
-    let anterior = anelExt
-    const cx = 0
-    let cy = 0
-    for (const i of anelExt) cy += pos[i * 3 + 1]
-    cy /= anelExt.length
-    const z0 = pos[anelExt[0] * 3 + 2]
-    const passos = [0.82, 0.62, 0.4, 0.18]
-    for (const k of passos) {
-      const base = pos.length / 3
-      for (const i of anelExt) {
-        pos.push(cx + (pos[i * 3] - cx) * k, cy + (pos[i * 3 + 1] - cy) * k, z0 + sentido * 0.06 * (1 - k * k))
+    const ring = aneis[s]
+    const z0 = pos[ring[0] * 3 + 2]
+    const linhasIdx: number[][] = []
+    for (let j = 0; j <= K; j++) {
+      const iDir = j < K ? ring[j] : ring[K]
+      const iEsq = j === 0 ? ring[0] : ring[anel - j]
+      const xr = Math.abs(pos[iDir * 3])
+      const y = pos[iDir * 3 + 1]
+      const linha: number[] = []
+      for (const u of colunas) {
+        if (u === -1) linha.push(iDir)
+        else if (u === 1) linha.push(iEsq)
+        else {
+          linha.push(pos.length / 3)
+          const bojo = 0.07 * (1 - u * u) * Math.min(1, j / (NF + NE + 2))
+          pos.push(u * xr, y, z0 + sentido * bojo)
+        }
       }
-      const atual = Array.from({ length: anel }, (_, j) => base + j)
-      for (let j = 0; j < anel; j++) {
-        const a = anterior[j], b = anterior[(j + 1) % anel], cc = atual[(j + 1) % anel], d = atual[j]
-        quads.push(sentido > 0 ? [a, b, cc, d] : [a, d, cc, b])
-      }
-      anterior = atual
+      linhasIdx.push(linha)
     }
-    const centro = pos.length / 3
-    pos.push(cx, cy, z0 + sentido * 0.06)
-    for (let j = 0; j < anel; j++) {
-      const a = anterior[j], b = anterior[(j + 1) % anel]
-      quads.push(sentido > 0 ? [a, b, centro, centro] : [a, centro, centro, b])
+    for (let j = 0; j < K; j++) {
+      for (let k = 0; k < colunas.length - 1; k++) {
+        const a = linhasIdx[j][k], b = linhasIdx[j][k + 1], cc = linhasIdx[j + 1][k + 1], d = linhasIdx[j + 1][k]
+        const u = (colunas[k] + colunas[k + 1]) / 2
+        quads.push({ v: sentido > 0 ? [a, b, cc, d] : [a, d, cc, b], z: sentido > 0 ? 1 : 0, j, lado: u < 0 ? -1 : 1, face: sentido > 0 ? 'F' : 'T', u })
+      }
     }
   }
   tampa(zs.length - 1, 1)
   tampa(0, -1)
 
-  // ---- classificação de cada quad numa peça
-  const v = (i: number) => new THREE.Vector3(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2])
-  const lado = (x: number) => (x >= 0 ? 'esq' : 'dir')
-  const temPortaTras = !!pf.portaTraseira
-  const zN = (z: number) => z / L + 0.5
-
-  function classificar(q: [number, number, number, number]): string | null {
-    const [a, b, cc, d] = q.map(v)
-    const cen = a.clone().add(b).add(cc).add(d).multiplyScalar(0.25)
-    const nrm = new THREE.Vector3().crossVectors(cc.clone().sub(a), d.clone().sub(b))
-    if (nrm.lengthSq() < 1e-14) nrm.crossVectors(b.clone().sub(a), cc.clone().sub(a))
-    nrm.normalize()
-    // garante normal para fora
-    const fora = new THREE.Vector3(cen.x, cen.y - H * 0.45, Math.abs(cen.z) > L * 0.47 ? cen.z : 0)
-    if (nrm.dot(fora) < 0) nrm.negate()
-    const z = zN(cen.z), yf = cen.y / H, ax = Math.abs(cen.x), l = lado(cen.x)
-
-    // caixas de roda: abre o buraco
-    for (const zw of [zTras, zFrente]) {
-      const dz = (z - zw) * L, dy = cen.y - r
-      if (dz * dz + dy * dy < raioCaixa * raioCaixa && ax > W / 2 - larguraPneu * 1.6) return null
+  // ---- classificação: cada quad vira uma peça pela faixa e pela posição em z
+  const ehVidro = (p: string) => p.startsWith('vidro') || p === 'para_brisa'
+  function classificar(q: Quad): string {
+    const [fx, i, n] = faixaDe(q.j)
+    const l = q.lado > 0 ? 'esq' : 'dir'
+    const t = (i + 0.5) / n
+    const z = q.z
+    if (fx === 'fundo') return '__fundo'
+    const [f0, f1] = e.faixaFarol
+    if (q.face === 'F') {
+      const au = Math.abs(q.u!)
+      if (fx === 'saia') return au < 0.42 && t > 0.3 && t < 0.75 ? 'grade_dianteira' : 'para_choque_dianteiro'
+      if (fx === 'lateral') {
+        if (au < e.larguraGrade) return t > 0.4 && t < 0.92 ? 'grade_dianteira' : 'para_choque_dianteiro'
+        return t >= f0 && t <= f1 ? `farol_${l}` : 'para_choque_dianteiro'
+      }
+      return 'capo'
     }
-    if (nrm.y < -0.5) return '__fundo'
-    const pcTopo = 0.37
-    if (z > 0.9 && yf < pcTopo) return 'para_choque_dianteiro'
-    if (z < 0.1 && yf < pcTopo + 0.03) return 'para_choque_traseiro'
-    if (z > 0.962 && yf > 0.42 && yf < 0.57 && ax > W * 0.3) return `farol_${l}`
-    if (z < 0.05 && yf > 0.45 && yf < 0.66 && ax > W * 0.27) return pf.traseiraCacamba ? `lanterna_${l}` : `lanterna_${l}`
-    const ponta = Math.abs(nrm.z) > Math.abs(nrm.x)
-    if (z > 0.95 && ponta && nrm.y < 0.5) return yf < 0.6 ? 'grade_dianteira' : 'capo'
-    if (z < 0.05 && ponta && nrm.y < 0.5) return pf.traseiraCacamba ? 'tampa_cacamba' : 'tampa_traseira'
-    if (nrm.y > 0.72 || ponta) {
-      const t = interpTopo(pf.topo, z).parte
-      return t || (pf.traseiraCacamba ? 'tampa_cacamba' : 'tampa_traseira')
+    if (q.face === 'T') {
+      const au = Math.abs(q.u!)
+      if (fx === 'saia') return 'para_choque_traseiro'
+      if (fx === 'lateral') {
+        if (t > 0.3 && au > 0.5) return `lanterna_${l}`
+        if (t < 0.3) return 'para_choque_traseiro'
+        return picape ? 'tampa_cacamba' : 'tampa_traseira'
+      }
+      return picape ? 'tampa_cacamba' : 'tampa_traseira'
     }
-    // laterais
-    if (cen.y > cinturaAbs) {
-      const [v0, v1] = pf.vidros
-      if (z < v0 || z > v1) return `coluna_${l}`
-      const bandaB = temPortaTras ? pf.portaTraseira![1] : -1
-      if (Math.abs(z - bandaB) < 0.014) return `coluna_${l}`
-      if (temPortaTras && Math.abs(z - pf.portaTraseira![0]) < 0.01 && pf.portaTraseira![0] > v0 + 0.02) return `coluna_${l}`
-      return z > (temPortaTras ? bandaB : pf.portaDianteira[0]) ? `vidro_porta_${l}` : `vidro_lateral_traseiro_${l}`
+    const entreRodas = z > zTras + Rn && z < zFrente - Rn
+    const frenteRoda = z >= zFrente + Rn
+    const atrasRoda = z <= zTras - Rn
+    const corpo = () => {
+      if (z > pF1) return `para_lama_dianteiro_${l}`
+      if (z > pF0) return `porta_dianteira_${l}`
+      if (e.portaTras > 0 && z > pT0) return `porta_traseira_${l}`
+      return `lateral_traseira_${l}`
     }
-    if (yf < 0.24 && z > zTras + raioCaixa / L && z < zFrente - raioCaixa / L) return `soleira_${l}`
-    if (z > pf.portaDianteira[1]) return `para_lama_dianteiro_${l}`
-    if (z > pf.portaDianteira[0]) return `porta_dianteira_${l}`
-    if (pf.portaTraseira && z > pf.portaTraseira[0]) return `porta_traseira_${l}`
-    return `lateral_traseira_${l}`
+    if (fx === 'saia') {
+      if (frenteRoda) return 'para_choque_dianteiro'
+      if (atrasRoda) return 'para_choque_traseiro'
+      if (entreRodas && t < 0.5) return `soleira_${l}`
+      return corpo()
+    }
+    if (fx === 'lateral') {
+      if (z > 0.955 && t >= f0) return `farol_${l}`
+      if (z < 0.05 && t > 0.3) return `lanterna_${l}`
+      if (frenteRoda && t < 0.35) return 'para_choque_dianteiro'
+      if (atrasRoda && t < 0.3) return 'para_choque_traseiro'
+      return corpo()
+    }
+    const pt = parteTopo(z)
+    if (fx === 'vidro') {
+      if (picape && z < e.tampa) return `lateral_traseira_${l}`
+      if (z > vidroF || pt === 'capo') return z > pF1 ? `para_lama_dianteiro_${l}` : `coluna_${l}`
+      if (z < zVidroT) return pt === 'tampa_traseira' ? `lateral_traseira_${l}` : `coluna_${l}`
+      if (Math.abs(z - pF0) < 0.013) return `coluna_${l}`
+      if (e.portaTras > 0 && Math.abs(z - pT0) < 0.008 && pT0 > zVidroT + 0.02) return `coluna_${l}`
+      return z > pF0 ? `vidro_porta_${l}` : `vidro_lateral_traseiro_${l}`
+    }
+    if (i < 2) {
+      if (pt === 'para_brisa' || pt === 'vidro_traseiro') return `coluna_${l}`
+      if (pt === 'capo') return `para_lama_dianteiro_${l}`
+      if (pt === 'cacamba') return `lateral_traseira_${l}`
+      if (pt === 'tampa_traseira' && tipo === 'sedan') return `lateral_traseira_${l}`
+    }
+    if (!pt) return picape ? 'tampa_cacamba' : 'tampa_traseira'
+    return pt
   }
 
   const partes = new Map<string, number[]>()
-  const parteQuad: (string | null)[] = []
+  const parteQ: string[] = []
   for (const q of quads) {
     const p = classificar(q)
-    parteQuad.push(p)
-    if (!p) continue
+    parteQ.push(p)
+    const [a, b, cc, d] = q.v
     let l = partes.get(p)
     if (!l) partes.set(p, (l = []))
-    const [a, b, cc, d] = q
-    if (cc === d) l.push(a, b, cc)
-    else if (b === cc) l.push(a, b, d)
-    else l.push(a, b, cc, a, cc, d)
+    l.push(a, b, cc, a, cc, d)
   }
 
   const geoBase = new THREE.BufferGeometry()
@@ -295,119 +408,171 @@ export function gerarCarro(params: ParamsCarro): THREE.Group {
   const grupo = new THREE.Group()
   grupo.name = 'CarroGerado'
   grupo.userData.gerado = true
+
+  const materialDe = (p: string): THREE.Material => {
+    if (ehVidro(p)) return mats.Vidro
+    if (p.startsWith('farol')) return mats.Farol
+    if (p.startsWith('lanterna')) return mats.Lanterna
+    if (p === 'grade_dianteira') return mats.Grade
+    if (p.startsWith('coluna')) return mats.Plastico
+    if (p === 'cacamba') return mats.Capota
+    if (p === '__fundo') return mats.Fundo
+    if (e.moldura && p.startsWith('soleira')) return mats.Plastico
+    return mats.Pintura
+  }
   for (const [p, ids] of partes) {
     const g = new THREE.BufferGeometry()
     g.setAttribute('position', geoBase.getAttribute('position'))
     g.setAttribute('normal', geoBase.getAttribute('normal'))
     g.setIndex(ids)
     g.computeBoundingSphere()
-    const m = new THREE.Mesh(g, mats[materialDaParte(p) as keyof typeof mats])
+    const m = new THREE.Mesh(g, materialDe(p))
     m.name = p
-    m.userData.parte = p.startsWith('__') ? undefined : p
+    if (!p.startsWith('__')) m.userData.parte = p
     grupo.add(m)
   }
 
-  // ---- linhas de junção entre peças (frisos)
+  // ---- frisos: arestas entre peças diferentes
+  const arestas = new Map<string, Set<string>>()
+  quads.forEach((q, qi) => {
+    const [a, b, cc, d] = q.v
+    for (const [x, y] of [[a, b], [b, cc], [cc, d], [d, a]]) {
+      if (x === y) continue
+      const k = x < y ? `${x}_${y}` : `${y}_${x}`
+      let s = arestas.get(k)
+      if (!s) arestas.set(k, (s = new Set()))
+      s.add(parteQ[qi])
+    }
+  })
+  const nrm = geoBase.getAttribute('normal')
   const seg: number[] = []
-  const vizinhos = (s: number, j: number) => s * anel + j
-  const nAneis = zs.length - 1
-  const normal = geoBase.getAttribute('normal')
-  const pushAresta = (i0: number, i1: number) => {
-    for (const i of [i0, i1]) seg.push(pos[i * 3] + normal.getX(i) * 0.003, pos[i * 3 + 1] + normal.getY(i) * 0.003, pos[i * 3 + 2] + normal.getZ(i) * 0.003)
+  for (const [k, s] of arestas) {
+    if (s.size < 2 || [...s].some((p) => p.startsWith('__'))) continue
+    const [a, b] = k.split('_').map(Number)
+    for (const i of [a, b]) seg.push(pos[i * 3] + nrm.getX(i) * 0.002, pos[i * 3 + 1] + nrm.getY(i) * 0.002, pos[i * 3 + 2] + nrm.getZ(i) * 0.002)
   }
-  for (let s = 0; s < nAneis; s++) {
-    for (let j = 0; j < anel; j++) {
-      const p = parteQuad[vizinhos(s, j)]
-      if (!p) continue
-      const pj = parteQuad[vizinhos(s, (j + 1) % anel)]
-      if (pj && pj !== p) pushAresta(idxAnel[s][(j + 1) % anel], idxAnel[s + 1][(j + 1) % anel])
-      if (s + 1 < nAneis) {
-        const ps = parteQuad[vizinhos(s + 1, j)]
-        if (ps && ps !== p) pushAresta(idxAnel[s + 1][j], idxAnel[s + 1][(j + 1) % anel])
-      }
+  const frisos = new THREE.LineSegments(
+    new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(seg, 3)),
+    new THREE.LineBasicMaterial({ color: '#000000', transparent: true, opacity: 0.55 }),
+  )
+  frisos.name = '__frisos'
+  grupo.add(frisos)
+
+  // ---- rodas
+  for (const [nome, zw] of [['roda_traseira', zTras], ['roda_dianteira', zFrente]] as const) {
+    for (const sx of [1, -1]) {
+      const g = criarRoda(r, larguraPneu, mats, sx)
+      g.name = `${nome}_${sx > 0 ? 'esq' : 'dir'}`
+      g.userData.parte = g.name
+      g.position.set(sx * (W / 2 - larguraPneu / 2 - 0.04), r, zAbs(zw))
+      grupo.add(g)
     }
   }
-  const linhas = new THREE.LineSegments(
-    new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(seg, 3)),
-    new THREE.LineBasicMaterial({ color: '#000000', transparent: true, opacity: 0.45 }),
-  )
-  linhas.name = '__frisos'
-  grupo.add(linhas)
 
-  // ---- rodas, caixas de roda, retrovisores, maçanetas, placas, limpadores
-  const meiaLarg = (zn: number, y: number) => {
+  // ---- peças pequenas
+  const xLateral = (zn: number, y: number) => {
     const pts = secao(zn)
-    let melhor = pts[0]
-    for (const p of pts) if (Math.abs(p[1] - y) < Math.abs(melhor[1] - y) && p[1] <= interpTopo(pf.topo, zn).y * H) melhor = p
+    let melhor = pts[NF + NE]
+    for (const p of pts.slice(NF + NE, NF + NE + NS1 + NS2 + 1)) if (Math.abs(p[1] - y) < Math.abs(melhor[1] - y)) melhor = p
     return melhor[0]
   }
-  const nomesRoda: Record<string, string> = { tf: 'roda_traseira', df: 'roda_dianteira' }
-  for (const [chave, zw] of [['tf', zTras], ['df', zFrente]] as const) {
-    for (const sx of [1, -1]) {
-      const g = new THREE.Group()
-      g.name = `${nomesRoda[chave]}_${sx > 0 ? 'esq' : 'dir'}`
-      g.userData.parte = g.name
-      const perfilPneu: THREE.Vector2[] = []
-      const rr = r * 0.66
-      for (let i = 0; i <= 16; i++) {
-        const t = (i / 16) * Math.PI
-        perfilPneu.push(new THREE.Vector2(rr + (r - rr) * Math.sin(t) * 1 + 0.0, (larguraPneu / 2) * Math.cos(t)))
-      }
-      const eixo = new THREE.Group() // montado com eixo Y e depois deitado no eixo X
-      eixo.add(new THREE.Mesh(new THREE.LatheGeometry(perfilPneu, 40), mats.Pneu))
-      eixo.add(new THREE.Mesh(new THREE.CylinderGeometry(rr * 1.02, rr * 1.02, larguraPneu * 0.7, 36), mats.Roda))
-      const cubo = new THREE.Mesh(new THREE.CylinderGeometry(rr * 0.22, rr * 0.22, larguraPneu * 0.2, 16), mats.Plastico)
-      cubo.position.y = larguraPneu * 0.38
-      eixo.add(cubo)
-      for (let k = 0; k < 5; k++) {
-        const raio = new THREE.Mesh(new THREE.BoxGeometry(rr * 0.2, larguraPneu * 0.1, rr * 1.75), mats.Plastico)
-        raio.position.y = larguraPneu * 0.36
-        raio.rotation.y = (k / 5) * Math.PI
-        eixo.add(raio)
-      }
-      eixo.rotation.z = sx > 0 ? -Math.PI / 2 : Math.PI / 2
-      g.add(eixo)
-      g.position.set(sx * (W / 2 - larguraPneu / 2 - 0.035), r, zAbs(zw))
-      grupo.add(g)
-
-      const forro = new THREE.Mesh(new THREE.CylinderGeometry(raioCaixa * 0.98, raioCaixa * 0.98, larguraPneu * 1.5, 24, 1, true, 0, Math.PI), mats.Fundo)
-      forro.rotation.z = Math.PI / 2
-      forro.position.set(sx * (W / 2 - larguraPneu * 0.8), r, zAbs(zw))
-      forro.name = '__forro'
-      grupo.add(forro)
-    }
-  }
-
-  const caixa = (nome: string, mat: THREE.Material, w: number, h: number, d: number, x: number, y: number, z: number) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat)
+  const peca = (nome: string, geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number) => {
+    const m = new THREE.Mesh(geo, mat)
     m.position.set(x, y, z)
     m.name = nome
     m.userData.parte = nome
     grupo.add(m)
     return m
   }
-  const zRetro = pf.vidros[1] - 0.012
+  const zRetro = vidroF - 0.012
+  const yRetro = cintura(zRetro) + 0.05
   for (const sx of [1, -1]) {
     const l = sx > 0 ? 'esq' : 'dir'
-    const x = meiaLarg(zRetro, cinturaAbs + 0.05)
-    caixa(`retrovisor_${l}`, mats.Pintura, 0.1, 0.09, 0.16, sx * (x + 0.07), cinturaAbs + 0.07, zAbs(zRetro))
-    const zMac = pf.portaDianteira[0] + 0.03
-    caixa(`macaneta_${l}`, mats.Plastico, 0.02, 0.025, 0.12, sx * (meiaLarg(zMac, cinturaAbs - 0.07) + 0.006), cinturaAbs - 0.07, zAbs(zMac))
-    if (pf.portaTraseira) {
-      const z2 = pf.portaTraseira[0] + 0.03
-      caixa(`macaneta_${l}`, mats.Plastico, 0.02, 0.025, 0.12, sx * (meiaLarg(z2, cinturaAbs - 0.07) + 0.006), cinturaAbs - 0.07, zAbs(z2))
+    const xb = xLateral(zRetro, yRetro - 0.06)
+    const corpoRetro = peca(`retrovisor_${l}`, new RoundedBoxGeometry(0.2, 0.11, 0.1, 3, 0.04), mats.Pintura, sx * (xb + 0.11), yRetro, zAbs(zRetro))
+    corpoRetro.rotation.y = sx * 0.12
+    peca(`retrovisor_${l}`, new RoundedBoxGeometry(0.08, 0.04, 0.07, 2, 0.015), mats.Plastico, sx * (xb + 0.03), yRetro - 0.03, zAbs(zRetro) + 0.01)
+    const yMac = cintura(pF0) - 0.08
+    for (const zm of [pF0 + 0.035, ...(e.portaTras > 0 ? [pT0 + 0.035] : [])]) {
+      peca(`macaneta_${l}`, new RoundedBoxGeometry(0.025, 0.03, 0.14, 2, 0.01), e.moldura ? mats.Plastico : mats.Pintura, sx * (xLateral(zm, yMac) + 0.01), yMac, zAbs(zm))
     }
   }
-  caixa('placa', mats.Placa, 0.4, 0.13, 0.015, 0, 0.27 * H, L / 2 + 0.065)
-  caixa('placa', mats.Placa, 0.4, 0.13, 0.015, 0, 0.44 * H, -L / 2 - 0.065)
-  const zLimp = interpTopo(pf.topo, 0.995).y > 0 ? pf.topo.find((t) => t[2] === 'para_brisa')![0] - 0.005 : 0.7
-  const yLimp = interpTopo(pf.topo, zLimp).y * H + 0.015
-  for (const sx of [0.22, -0.18]) {
-    const m = caixa('limpador_para_brisa', mats.Plastico, 0.55, 0.015, 0.02, sx * W, yLimp, zAbs(zLimp))
-    m.rotation.y = 0.12
+  const placaGeo = () => new RoundedBoxGeometry(0.4, 0.13, 0.012, 2, 0.006)
+  peca('placa', placaGeo(), mats.Placa, 0, e.parachoque * 0.62 * H, L / 2 + 0.075)
+  const yPlacaT = picape || tipo === 'sedan' ? e.parachoque * 0.78 * H : (e.parachoque + 0.08) * H
+  peca('placa', placaGeo(), mats.Placa, 0, yPlacaT, -L / 2 - 0.075)
+
+  const yLimp = curvaTopo(zPara + 0.004) * H + 0.02
+  for (const sx of [0.2, -0.16]) {
+    const m = peca('limpador_para_brisa', new THREE.BoxGeometry(0.55, 0.012, 0.018), mats.Plastico, sx * W, yLimp, zAbs(zPara + 0.004))
+    m.rotation.y = 0.1
+  }
+  if (e.rack) {
+    const comp = (zTetoF - zTetoT - 0.03) * L
+    const zm = (zTetoF + zTetoT) / 2
+    const xT = secao(zm)[NF + NE + NS1 + NS2 + NG][0]
+    for (const sx of [1, -1]) peca('teto', new RoundedBoxGeometry(0.035, 0.035, comp, 2, 0.012), mats.Plastico, sx * xT * 0.8, H + 0.002, zAbs(zm))
+  }
+  if (e.moldura) {
+    for (const zw of [zTras, zFrente]) {
+      for (const sx of [1, -1]) {
+        const l = sx > 0 ? 'esq' : 'dir'
+        const m = peca(zw === zFrente ? `para_lama_dianteiro_${l}` : `lateral_traseira_${l}`, new THREE.TorusGeometry(R + 0.022, 0.032, 6, 32, Math.PI), mats.Plastico, sx * (W / 2) * 0.985, r, zAbs(zw))
+        m.rotation.y = Math.PI / 2
+        m.scale.set(1, 1, 1.4)
+      }
+    }
   }
 
-  // junta as malhas com o mesmo nome de peça (ex.: duas maçanetas do mesmo lado)
   grupo.updateMatrixWorld(true)
   return grupo
+}
+
+function criarRoda(r: number, larg: number, mats: Mats, sx: number) {
+  const g = new THREE.Group()
+  const eixo = new THREE.Group() // montado no eixo Y, depois deitado no X
+  const rAro = r * 0.64
+  const perfil: THREE.Vector2[] = []
+  for (let i = 0; i <= 20; i++) {
+    const ang = Math.PI * (i / 20)
+    const raio = rAro + (r - rAro) * (0.15 + 0.85 * Math.pow(Math.sin(ang), 0.35))
+    perfil.push(new THREE.Vector2(raio, (larg / 2) * Math.cos(ang)))
+  }
+  eixo.add(new THREE.Mesh(new THREE.LatheGeometry(perfil, 48), mats.Pneu))
+  eixo.add(new THREE.Mesh(new THREE.CylinderGeometry(rAro, rAro, larg * 0.82, 40, 1, true), mats.Roda))
+  const fundo = new THREE.Mesh(new THREE.CircleGeometry(rAro * 0.98, 40), mats.Fundo)
+  fundo.rotation.x = -Math.PI / 2
+  fundo.position.y = -larg * 0.05
+  eixo.add(fundo)
+  const disco = new THREE.Mesh(new THREE.CylinderGeometry(rAro * 0.78, rAro * 0.78, 0.02, 32), mats.Freio)
+  disco.position.y = larg * 0.08
+  eixo.add(disco)
+  const pinca = new THREE.Mesh(new RoundedBoxGeometry(0.09, 0.05, 0.12, 2, 0.015), mats.Plastico)
+  pinca.position.set(rAro * 0.62, larg * 0.12, 0)
+  eixo.add(pinca)
+  const forma = new THREE.Shape()
+  forma.moveTo(-0.022, rAro * 0.2)
+  forma.lineTo(0.022, rAro * 0.2)
+  forma.lineTo(0.036, rAro * 0.97)
+  forma.lineTo(-0.036, rAro * 0.97)
+  forma.closePath()
+  const geoRaio = new THREE.ExtrudeGeometry(forma, { depth: 0.025, bevelEnabled: true, bevelSize: 0.005, bevelThickness: 0.005, bevelSegments: 2 })
+  for (let k = 0; k < 10; k++) {
+    const m = new THREE.Mesh(geoRaio, mats.Roda)
+    m.rotation.set(-Math.PI / 2, 0, 0)
+    const piv = new THREE.Group()
+    piv.add(m)
+    piv.rotation.y = Math.floor(k / 2) * ((Math.PI * 2) / 5) + (k % 2 ? 0.17 : -0.17)
+    piv.position.y = larg * 0.3
+    eixo.add(piv)
+  }
+  const cubo = new THREE.Mesh(new THREE.CylinderGeometry(rAro * 0.22, rAro * 0.24, 0.05, 24), mats.Roda)
+  cubo.position.y = larg * 0.33
+  eixo.add(cubo)
+  const tampa = new THREE.Mesh(new THREE.CylinderGeometry(rAro * 0.1, rAro * 0.1, 0.055, 16), mats.Plastico)
+  tampa.position.y = larg * 0.34
+  eixo.add(tampa)
+  eixo.rotation.z = sx > 0 ? -Math.PI / 2 : Math.PI / 2
+  g.add(eixo)
+  return g
 }

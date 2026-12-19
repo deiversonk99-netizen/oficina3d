@@ -8,12 +8,14 @@ import OrcamentoDetalhe from './pages/OrcamentoDetalhe'
 import Aprovacao from './pages/Aprovacao'
 import Mapeador from './pages/Mapeador'
 import Configuracoes from './pages/Configuracoes'
+import Modelos from './pages/Modelos'
 
 const MENU = [
   { to: '/', rotulo: 'Visão geral', icone: '▦' },
   { to: '/veiculos', rotulo: 'Veículos', icone: '🚗' },
   { to: '/catalogo', rotulo: 'Serviços e peças', icone: '🔧' },
   { to: '/orcamentos', rotulo: 'Orçamentos', icone: '🧾' },
+  { to: '/modelos', rotulo: 'Modelos 3D', icone: '🚙' },
   { to: '/mapeador', rotulo: 'Mapeador de peças', icone: '🧩' },
   { to: '/configuracoes', rotulo: 'Configurações', icone: '⚙' },
 ]
@@ -56,6 +58,7 @@ export default function App() {
         <Route path="orcamentos" element={<Orcamentos />} />
         <Route path="orcamentos/:id" element={<OrcamentoDetalhe />} />
         <Route path="mapeador" element={<Mapeador />} />
+        <Route path="modelos" element={<Modelos />} />
         <Route path="configuracoes" element={<Configuracoes />} />
         <Route path="*" element={<div className="pagina"><h1>Página não encontrada</h1></div>} />
       </Route>
